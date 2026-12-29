@@ -1,0 +1,123 @@
+--- a/test/Composition.t.sol
++++ b/test/Composition.t.sol
+@@ -860,4 +860,120 @@
+         vm.clearMockedCalls();
+         step(101,1,bytes4(0),3);
+     }
++
++    // Two calls to the same Funded job, at one synthetic block and timestamp.
++    // Impersonate the appointed evaluator only for this direct core test.
++    function tpOrder(bool current, bool later, uint256 tick, bool rejectFirst) private {
++        head=current;
++        init(later,true,false);
++        at(tick);
++        for (uint256 i=0; i<2; ++i) {
++            bool rejectNow = i==0 ? rejectFirst : !rejectFirst;
++            bool open = c.getJob(1).status==Core.JobStatus.Funded;
++            bool eligible = rejectNow ? (!current || tick<100) : tick>=100;
++            bytes memory data = rejectNow
++                ? abi.encodeCall(Core.reject,(1,bytes32("no"),bytes("")))
++                : abi.encodeCall(Core.claimRefund,(1));
++            vm.recordLogs();
++            vm.prank(rejectNow ? address(gate) : OUTSIDER);
++            (bool ok,bytes memory response) = address(c).call(data);
++            LocalVM.Log[] memory logs=vm.getRecordedLogs();
++            require(ok==(open && eligible),"wrong eligibility");
++            if (ok) {
++                require(response.length==0 && eventMask(logs)==(rejectNow?2:4),"terminal event");
++            } else {
++                require(response.length==4 && bytes4(response)==Core.WrongStatus.selector && logs.length==0,"refusal");
++            }
++            uint256 s=uint256(c.getJob(1).status);
++            uint256 back=token.balanceOf(CLIENT);
++            uint256 paid=token.balanceOf(PROVIDER);
++            uint256 held=token.balanceOf(address(c));
++            require(vm.getBlockTimestamp()==OFFSET+tick && paid==0,"position or payment");
++            require((s==1 && back==0 && held==100) || ((s==4 || s==5) && back==100 && held==0),"balances");
++            emit log_named_bytes("ORDER",abi.encode(tick,rejectNow?2:3,ok,bytes4(response),s,held,paid,back,eventMask(logs)));
++        }
++        bool rejected = tick<100 || (!current && rejectFirst);
++        require(c.getJob(1).status==(rejected ? Core.JobStatus.Rejected : Core.JobStatus.Expired),"terminal state");
++    }
++
++    // Same ALLOW throughout the job. Observation times are offsets from OFFSET.
++    function tpRecover(bool current, uint64 expires, uint256 retry) private {
++        head=current;
++        secondExpiry=expires;
++        failRead(true);
++        bytes32 recorded=gate.acceptedDigest();
++        require(gate.expiresAt()==OFFSET+expires && gate.acceptedAt()==OFFSET+95,"permission");
++        step(100,1,Gate.GateClosed.selector,2);
++        at(retry);
++        vm.clearMockedCalls();
++        uint256 deadline=GraceCommerce(address(c)).settleBy(1);
++        require(deadline==OFFSET+105,"deadline");
++        emit log_named_bytes("REREAD",abi.encode(vm.getBlockTimestamp(),deadline,gate.expiresAt()));
++        if (retry<expires) {
++            step(retry,1,bytes4(0),3);
++            step(104,3,Core.WrongStatus.selector,3);
++            step(105,3,Core.WrongStatus.selector,3);
++        } else {
++            step(retry,1,Gate.VerdictExpired.selector,2);
++            step(104,3,Core.WrongStatus.selector,2);
++            step(105,3,bytes4(0),5);
++        }
++        require(gate.acceptedDigest()==recorded && gate.consumed()==(retry<expires),"same authorization");
++    }
++    function test_TP_order_ba3ec88_REF_99_refundFirst() public { tpOrder(false,false,99,false); }
++    function test_TP_order_ba3ec88_REF_99_rejectFirst() public { tpOrder(false,false,99,true); }
++    function test_TP_order_ba3ec88_REF_100_refundFirst() public { tpOrder(false,false,100,false); }
++    function test_TP_order_ba3ec88_REF_100_rejectFirst() public { tpOrder(false,false,100,true); }
++    function test_TP_order_ba3ec88_REF_101_refundFirst() public { tpOrder(false,false,101,false); }
++    function test_TP_order_ba3ec88_REF_101_rejectFirst() public { tpOrder(false,false,101,true); }
++    function test_TP_order_ba3ec88_REF_104_refundFirst() public { tpOrder(false,false,104,false); }
++    function test_TP_order_ba3ec88_REF_104_rejectFirst() public { tpOrder(false,false,104,true); }
++    function test_TP_order_ba3ec88_REF_105_refundFirst() public { tpOrder(false,false,105,false); }
++    function test_TP_order_ba3ec88_REF_105_rejectFirst() public { tpOrder(false,false,105,true); }
++    function test_TP_order_ba3ec88_REF_106_refundFirst() public { tpOrder(false,false,106,false); }
++    function test_TP_order_ba3ec88_REF_106_rejectFirst() public { tpOrder(false,false,106,true); }
++    function test_TP_order_ba3ec88_G5_99_refundFirst() public { tpOrder(false,true,99,false); }
++    function test_TP_order_ba3ec88_G5_99_rejectFirst() public { tpOrder(false,true,99,true); }
++    function test_TP_order_ba3ec88_G5_100_refundFirst() public { tpOrder(false,true,100,false); }
++    function test_TP_order_ba3ec88_G5_100_rejectFirst() public { tpOrder(false,true,100,true); }
++    function test_TP_order_ba3ec88_G5_101_refundFirst() public { tpOrder(false,true,101,false); }
++    function test_TP_order_ba3ec88_G5_101_rejectFirst() public { tpOrder(false,true,101,true); }
++    function test_TP_order_ba3ec88_G5_104_refundFirst() public { tpOrder(false,true,104,false); }
++    function test_TP_order_ba3ec88_G5_104_rejectFirst() public { tpOrder(false,true,104,true); }
++    function test_TP_order_ba3ec88_G5_105_refundFirst() public { tpOrder(false,true,105,false); }
++    function test_TP_order_ba3ec88_G5_105_rejectFirst() public { tpOrder(false,true,105,true); }
++    function test_TP_order_ba3ec88_G5_106_refundFirst() public { tpOrder(false,true,106,false); }
++    function test_TP_order_ba3ec88_G5_106_rejectFirst() public { tpOrder(false,true,106,true); }
++    function test_TP_read_ba3ec88_G5_102_101() public { tpRecover(false,102,101); }
++    function test_TP_read_ba3ec88_G5_102_102() public { tpRecover(false,102,102); }
++    function test_TP_read_ba3ec88_G5_102_103() public { tpRecover(false,102,103); }
++    function test_TP_read_ba3ec88_G5_103_102() public { tpRecover(false,103,102); }
++    function test_TP_order_9c6e8dd_REF_99_refundFirst() public { tpOrder(true,false,99,false); }
++    function test_TP_order_9c6e8dd_REF_99_rejectFirst() public { tpOrder(true,false,99,true); }
++    function test_TP_order_9c6e8dd_REF_100_refundFirst() public { tpOrder(true,false,100,false); }
++    function test_TP_order_9c6e8dd_REF_100_rejectFirst() public { tpOrder(true,false,100,true); }
++    function test_TP_order_9c6e8dd_REF_101_refundFirst() public { tpOrder(true,false,101,false); }
++    function test_TP_order_9c6e8dd_REF_101_rejectFirst() public { tpOrder(true,false,101,true); }
++    function test_TP_order_9c6e8dd_REF_104_refundFirst() public { tpOrder(true,false,104,false); }
++    function test_TP_order_9c6e8dd_REF_104_rejectFirst() public { tpOrder(true,false,104,true); }
++    function test_TP_order_9c6e8dd_REF_105_refundFirst() public { tpOrder(true,false,105,false); }
++    function test_TP_order_9c6e8dd_REF_105_rejectFirst() public { tpOrder(true,false,105,true); }
++    function test_TP_order_9c6e8dd_REF_106_refundFirst() public { tpOrder(true,false,106,false); }
++    function test_TP_order_9c6e8dd_REF_106_rejectFirst() public { tpOrder(true,false,106,true); }
++    function test_TP_order_9c6e8dd_G5_99_refundFirst() public { tpOrder(true,true,99,false); }
++    function test_TP_order_9c6e8dd_G5_99_rejectFirst() public { tpOrder(true,true,99,true); }
++    function test_TP_order_9c6e8dd_G5_100_refundFirst() public { tpOrder(true,true,100,false); }
++    function test_TP_order_9c6e8dd_G5_100_rejectFirst() public { tpOrder(true,true,100,true); }
++    function test_TP_order_9c6e8dd_G5_101_refundFirst() public { tpOrder(true,true,101,false); }
++    function test_TP_order_9c6e8dd_G5_101_rejectFirst() public { tpOrder(true,true,101,true); }
++    function test_TP_order_9c6e8dd_G5_104_refundFirst() public { tpOrder(true,true,104,false); }
++    function test_TP_order_9c6e8dd_G5_104_rejectFirst() public { tpOrder(true,true,104,true); }
++    function test_TP_order_9c6e8dd_G5_105_refundFirst() public { tpOrder(true,true,105,false); }
++    function test_TP_order_9c6e8dd_G5_105_rejectFirst() public { tpOrder(true,true,105,true); }
++    function test_TP_order_9c6e8dd_G5_106_refundFirst() public { tpOrder(true,true,106,false); }
++    function test_TP_order_9c6e8dd_G5_106_rejectFirst() public { tpOrder(true,true,106,true); }
++    function test_TP_read_9c6e8dd_G5_102_101() public { tpRecover(true,102,101); }
++    function test_TP_read_9c6e8dd_G5_102_102() public { tpRecover(true,102,102); }
++    function test_TP_read_9c6e8dd_G5_102_103() public { tpRecover(true,102,103); }
++    function test_TP_read_9c6e8dd_G5_103_102() public { tpRecover(true,103,102); }
+ }
