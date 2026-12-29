@@ -1,0 +1,172 @@
+--- a/test/Composition.t.sol
++++ b/test/Composition.t.sol
+@@ -8,6 +8,8 @@
+ import {IACPHook} from "../src/IACPHook.sol";
+ 
+ interface LocalVM {
++    function mockCallRevert(address,bytes calldata,bytes calldata) external;
++    function clearMockedCalls() external;
+     function prank(address) external;
+     function roll(uint256) external;
+     function warp(uint256) external;
+@@ -378,4 +380,160 @@
+         setupVerdicts(true,true,true,95,false);
+         step(107,3,bytes4(0),5);
+     }
++
++    // The test knows the underlying deadline. The evaluator loses the read only after acceptance.
++    function failRead(bool pay) private {
++        setupVerdicts(true,true,pay,95,false);
++        bytes memory query=abi.encodeCall(GraceCommerce.settleBy,(uint256(1)));
++        require(GraceCommerce(address(c)).settleBy(1)==OFFSET+105,"initial deadline");
++        vm.mockCallRevert(address(c),query,hex"");
++        (bool success,bytes memory reply)=address(c).staticcall(query);
++        require(!success && reply.length==0,"getter should revert without data");
++    }
++
++    function test_B_persistent() public {
++        failRead(true);
++        bytes32 recorded=gate.acceptedDigest();
++        for(uint256 t=100;t<105;t++){
++            step(t,1,Gate.GateClosed.selector,2);
++            step(t,3,Core.WrongStatus.selector,2);
++            require(gate.acceptedDigest()==recorded && !gate.consumed());
++        }
++        step(105,1,Gate.GateClosed.selector,2);
++        step(105,3,bytes4(0),5);
++    }
++
++    function test_B_recovery() public {
++        failRead(true);
++        bytes32 recorded=gate.acceptedDigest();
++        step(100,1,Gate.GateClosed.selector,2);
++        step(100,3,Core.WrongStatus.selector,2);
++        require(gate.acceptedDigest()==recorded && !gate.consumed());
++        at(101);
++        vm.clearMockedCalls();
++        require(GraceCommerce(address(c)).settleBy(1)==OFFSET+105);
++        step(101,1,bytes4(0),3);
++        require(gate.acceptedDigest()==recorded && gate.acceptedAt()==OFFSET+95 && gate.consumed());
++        step(105,3,Core.WrongStatus.selector,3);
++    }
++    function test_B_G5_complete_98() public {
++        failRead(true);
++        step(98,1,Gate.Wait.selector,2);
++    }
++    function test_B_G5_reject_98() public {
++        failRead(false);
++        step(98,2,bytes4(0),4);
++    }
++    function test_B_G5_refund_98() public {
++        failRead(true);
++        step(98,3,Core.WrongStatus.selector,2);
++    }
++    function test_B_G5_complete_99() public {
++        failRead(true);
++        step(99,1,Gate.Wait.selector,2);
++    }
++    function test_B_G5_reject_99() public {
++        failRead(false);
++        step(99,2,bytes4(0),4);
++    }
++    function test_B_G5_refund_99() public {
++        failRead(true);
++        step(99,3,Core.WrongStatus.selector,2);
++    }
++    function test_B_G5_complete_100() public {
++        failRead(true);
++        step(100,1,Gate.GateClosed.selector,2);
++    }
++    function test_B_G5_reject_100() public {
++        failRead(false);
++        step(100,2,Gate.GateClosed.selector,2);
++    }
++    function test_B_G5_refund_100() public {
++        failRead(true);
++        step(100,3,Core.WrongStatus.selector,2);
++    }
++    function test_B_G5_complete_101() public {
++        failRead(true);
++        step(101,1,Gate.GateClosed.selector,2);
++    }
++    function test_B_G5_reject_101() public {
++        failRead(false);
++        step(101,2,Gate.GateClosed.selector,2);
++    }
++    function test_B_G5_refund_101() public {
++        failRead(true);
++        step(101,3,Core.WrongStatus.selector,2);
++    }
++    function test_B_G5_complete_102() public {
++        failRead(true);
++        step(102,1,Gate.GateClosed.selector,2);
++    }
++    function test_B_G5_reject_102() public {
++        failRead(false);
++        step(102,2,Gate.GateClosed.selector,2);
++    }
++    function test_B_G5_refund_102() public {
++        failRead(true);
++        step(102,3,Core.WrongStatus.selector,2);
++    }
++    function test_B_G5_complete_103() public {
++        failRead(true);
++        step(103,1,Gate.GateClosed.selector,2);
++    }
++    function test_B_G5_reject_103() public {
++        failRead(false);
++        step(103,2,Gate.GateClosed.selector,2);
++    }
++    function test_B_G5_refund_103() public {
++        failRead(true);
++        step(103,3,Core.WrongStatus.selector,2);
++    }
++    function test_B_G5_complete_104() public {
++        failRead(true);
++        step(104,1,Gate.GateClosed.selector,2);
++    }
++    function test_B_G5_reject_104() public {
++        failRead(false);
++        step(104,2,Gate.GateClosed.selector,2);
++    }
++    function test_B_G5_refund_104() public {
++        failRead(true);
++        step(104,3,Core.WrongStatus.selector,2);
++    }
++    function test_B_G5_complete_105() public {
++        failRead(true);
++        step(105,1,Gate.GateClosed.selector,2);
++    }
++    function test_B_G5_reject_105() public {
++        failRead(false);
++        step(105,2,Gate.GateClosed.selector,2);
++    }
++    function test_B_G5_refund_105() public {
++        failRead(true);
++        step(105,3,bytes4(0),5);
++    }
++    function test_B_G5_complete_106() public {
++        failRead(true);
++        step(106,1,Gate.GateClosed.selector,2);
++    }
++    function test_B_G5_reject_106() public {
++        failRead(false);
++        step(106,2,Gate.GateClosed.selector,2);
++    }
++    function test_B_G5_refund_106() public {
++        failRead(true);
++        step(106,3,bytes4(0),5);
++    }
++    function test_B_G5_complete_107() public {
++        failRead(true);
++        step(107,1,Gate.GateClosed.selector,2);
++    }
++    function test_B_G5_reject_107() public {
++        failRead(false);
++        step(107,2,Gate.GateClosed.selector,2);
++    }
++    function test_B_G5_refund_107() public {
++        failRead(true);
++        step(107,3,bytes4(0),5);
++    }
+ }
