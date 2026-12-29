@@ -1,0 +1,47 @@
+--- src/AgenticCommerce.sol
++++ src/GraceCommerce.sol
+@@ -9,7 +9,7 @@
+ import "./IACPHook.sol";
+ import "@openzeppelin/contracts/utils/introspection/ERC165Checker.sol";
+ 
+-contract AgenticCommerce is Initializable, AccessControlUpgradeable, ReentrancyGuardTransient, UUPSUpgradeable {
++contract GraceCommerce is Initializable, AccessControlUpgradeable, ReentrancyGuardTransient, UUPSUpgradeable {
+     using SafeERC20 for IERC20;
+ 
+     bytes32 public constant ADMIN_ROLE = keccak256("ADMIN_ROLE");
+@@ -224,12 +224,16 @@
+         _afterHook(job.hook, jobId, msg.sig, data);
+     }
+ 
++    function settleBy(uint256 jobId) external view returns (uint256) {
++        return jobs[jobId].expiredAt + 5;
++    }
++
+     function complete(uint256 jobId, bytes32 reason, bytes calldata optParams) external nonReentrant {
+         Job storage job = jobs[jobId];
+         if (job.id == 0) revert InvalidJob();
+         if (job.status != JobStatus.Submitted) revert WrongStatus();
+         if (msg.sender != job.evaluator) revert Unauthorized();
+-        if (block.timestamp >= job.expiredAt) revert WrongStatus();
++        if (block.timestamp >= job.expiredAt + 5) revert WrongStatus();
+ 
+         bytes memory data = abi.encode(msg.sender, reason, optParams);
+         _beforeHook(job.hook, jobId, msg.sig, data);
+@@ -266,7 +270,7 @@
+             if (msg.sender != job.client) revert Unauthorized();
+         } else if (job.status == JobStatus.Funded || job.status == JobStatus.Submitted) {
+             if (msg.sender != job.evaluator) revert Unauthorized();
+-            if (job.status == JobStatus.Submitted && block.timestamp >= job.expiredAt) revert WrongStatus();
++            if (job.status == JobStatus.Submitted && block.timestamp >= job.expiredAt + 5) revert WrongStatus();
+         } else {
+             revert WrongStatus();
+         }
+@@ -292,7 +296,7 @@
+         if (job.id == 0) revert InvalidJob();
+         if (job.status != JobStatus.Funded && job.status != JobStatus.Submitted)
+             revert WrongStatus();
+-        if (block.timestamp < job.expiredAt) revert WrongStatus();
++        if (block.timestamp < job.expiredAt + (job.status == JobStatus.Submitted ? 5 : 0)) revert WrongStatus();
+ 
+         job.status = JobStatus.Expired;
+ 
